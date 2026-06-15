@@ -11,6 +11,7 @@ app = Flask(__name__)
 
 # --- CONFIGURATION (Récupérée de manière sécurisée sur Render) ---
 TOKEN_TELEGRAM = os.environ.get("TOKEN_TELEGRAM")
+CHAT_ID_TELEGRAM = os.environ.get("CHAT_ID_TELEGRAM")
 CLE_GEMINI = os.environ.get("CLE_GEMINI")
 EMAIL_GMAIL = os.environ.get("EMAIL_GMAIL")
 MDP_APPLICATION = os.environ.get("MDP_APPLICATION")
@@ -106,6 +107,7 @@ def verifier_alertes():
                     
                     # RAPPEL : Le bot répond ici par défaut. Si tu veux qu'il t'envoie un message direct,
                     # il faudra utiliser bot.send_message(TON_ID_TELEGRAM, rapport)
+                    bot.send_message(CHAT_ID_TELEGRAM, rapport, parse_mode="Markdown")
                     
                     alertes_traitees += 1
                     
