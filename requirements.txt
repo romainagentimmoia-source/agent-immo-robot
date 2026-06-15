@@ -1,0 +1,4 @@
+Flask
+pyTelegramBotAPI
+google-generativeai
+gunicorn
