@@ -2,6 +2,7 @@ import os
 import imaplib
 import email
 import json
+import time
 import telebot
 import google.generativeai as genai
 from flask import Flask
@@ -64,49 +65,59 @@ def verifier_alertes():
         modele = genai.GenerativeModel('gemini-2.5-flash')
         bot = telebot.TeleBot(TOKEN_TELEGRAM)
 
-        # On traite le mail le plus récent pour le test
-        latest_email_id = liste_mails[-1]
-        status, data = mail.fetch(latest_email_id, "(RFC822)")
+# --- NOUVELLE MÉCANIQUE : TRAITEMENT À LA CHAÎNE ---
+        alertes_traitees = 0
         
-        raw_email = data[0][1]
-        msg = email.message_from_bytes(raw_email)
-        corps_texte = extraire_texte_email(msg)
+        for email_id in liste_mails:
+            status, data = mail.fetch(email_id, "(RFC822)")
+            raw_email = data[0][1]
+            msg = email.message_from_bytes(raw_email)
+            corps_texte = extraire_texte_email(msg)
 
-        # 2. Analyse par Gemini
-        prompt = f"""
-        Extrais les infos de cette alerte immo en JSON strict. Si donnée manquante, mets 0 ou "".
-        Format : {{"prix": nombre, "surface": nombre, "code_postal": "texte", "dpe": "texte"}}
-        Texte : {corps_texte}
-        """
-        reponse_ia = modele.generate_content(prompt)
-        texte_nettoye = reponse_ia.text.replace('```json', '').replace('```', '').strip()
-        donnees = json.loads(texte_nettoye)
+            # 2. Analyse par Gemini
+            prompt = f"""
+            Extrais les infos de cette alerte immo en JSON strict. Si donnée manquante, mets 0 ou "".
+            Format : {{"prix": nombre, "surface": nombre, "code_postal": "texte", "dpe": "texte"}}
+            Texte : {corps_texte}
+            """
+            try:
+                reponse_ia = modele.generate_content(prompt)
+                texte_nettoye = reponse_ia.text.replace('```json', '').replace('```', '').strip()
+                donnees = json.loads(texte_nettoye)
 
-        prix = float(donnees.get("prix", 0))
-        surface = float(donnees.get("surface", 0))
-        cp = donnees.get("code_postal", "Inconnu")
-        dpe = donnees.get("dpe", "Non précisé")
+                prix = float(donnees.get("prix", 0))
+                surface = float(donnees.get("surface", 0))
+                cp = donnees.get("code_postal", "Inconnu")
+                dpe = donnees.get("dpe", "Non précisé")
 
-        if prix > 0 and surface > 0:
-            # 3. Calculs financiers
-            cout_total = prix * (1 + FRAIS_NOTAIRE)
-            mensualite = round(calculer_mensualite(cout_total, TAUX_CREDIT, DUREE_ANNEES), 2)
-            loyer_estime = estimer_loyer_marche(cp, surface)
-            cash_flow = round((loyer_estime * 0.8) - mensualite, 2)
-            renta_brute = round(((loyer_estime * 12) / cout_total) * 100, 2)
+                if prix > 0 and surface > 0:
+                    # 3. Calculs financiers
+                    cout_total = prix * (1 + FRAIS_NOTAIRE)
+                    mensualite = round(calculer_mensualite(cout_total, TAUX_CREDIT, DUREE_ANNEES), 2)
+                    loyer_estime = estimer_loyer_marche(cp, surface)
+                    cash_flow = round((loyer_estime * 0.8) - mensualite, 2)
+                    renta_brute = round(((loyer_estime * 12) / cout_total) * 100, 2)
 
-            # 4. Envoi du rapport sur Telegram
-            rapport = f"🚨 **NOUVELLE OFFRE DÉTECTÉE** 🚨\n📍 CP : {cp} | 📏 {surface}m² | 🏷️ DPE : {dpe}\n\n"
-            rapport += f"💳 Crédit : {mensualite}€/mois\n🏠 Loyer estimé : {loyer_estime}€/mois\n"
-            rapport += f"📈 Renta brute : {renta_brute}%\n💸 **CASH-FLOW NET : {cash_flow}€/mois**"
-            
-            # Envoi à ton propre ID Telegram (Le script le détecte automatiquement via le bot)
-            # Pour simplifier, on répond à ton compte principal. On utilise un canal ou ton ID fixe.
-            # Remplacer par une fonction d'envoi global si besoin.
-            # Ici on simule l'envoi sur ton Telegram principal.
-            
+                    # 4. Envoi du rapport sur Telegram
+                    rapport = f"🚨 **NOUVELLE OFFRE ({alertes_traitees + 1})** 🚨\n📍 CP : {cp} | 📏 {surface}m² | 🏷️ DPE : {dpe}\n\n"
+                    rapport += f"💰 Prix FAI : {prix:,.0f}€\n"
+                    rapport += f"💳 Crédit : {mensualite}€/mois\n🏠 Loyer estimé : {loyer_estime}€/mois\n"
+                    rapport += f"📈 Renta brute : {renta_brute}%\n💸 **CASH-FLOW NET : {cash_flow}€/mois**"
+                    
+                    # RAPPEL : Le bot répond ici par défaut. Si tu veux qu'il t'envoie un message direct,
+                    # il faudra utiliser bot.send_message(TON_ID_TELEGRAM, rapport)
+                    
+                    alertes_traitees += 1
+                    
+            except Exception as e:
+                print(f"Erreur sur une annonce : {e}")
+                pass # S'il y a une erreur sur un mail, on l'ignore et on passe au suivant
+
+            # Sécurité thermique : on attend 3 secondes avant d'usiner la pièce suivante
+            time.sleep(3) 
+
         mail.logout()
-        return "Analyse de l'alerte terminée !", 200
+        return f"Usinage terminé ! {alertes_traitees} alertes traitées.", 200
 
     except Exception as e:
         return f"Erreur dans la machine : {e}", 500
